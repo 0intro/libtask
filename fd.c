@@ -217,15 +217,15 @@ fdwait(int fd, int rw)
 	ev.data.ptr = taskrunning;
 	r = epoll_ctl(epfd, EPOLL_CTL_ADD, fd, &ev);
 	duped = 0;
-	if(r < 0 || errno == EEXIST){
+	if(r < 0 && errno == EEXIST){
 		duped = 1;
 		fd = dup(fd);
 		if(fd < 0)
 			abort();
 		r = epoll_ctl(epfd, EPOLL_CTL_ADD, fd, &ev);
-		if(r != 0)
-			abort();
 	}
+	if(r < 0)
+		abort();
 	taskswitch();
 	epoll_ctl(epfd, EPOLL_CTL_DEL, fd, &ev);
 	if(duped)

@@ -194,6 +194,8 @@ libtask.a to the appropriate places in /usr/local.  Then you
 should be able to just link with -ltask in your programs
 that use it.
 
+To run the tests, run make check.
+
 On SunOS Solaris machines, run makesun instead of just make.
 
 Contact Info

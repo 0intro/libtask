@@ -19,4 +19,4 @@ v=`uname -r`
 s=`echo $u$v | tr '. ' '__'`
 CFLAGS="$CFLAGS -D__${s}__"
 
-make "CC=$CC" "CFLAGS=$CFLAGS" "ASM=" "TCPLIBS=-lsocket -lnsl"
+make "CC=$CC" "CFLAGS=$CFLAGS" "ASM=" "TCPLIBS=-lsocket -lnsl" "$@"

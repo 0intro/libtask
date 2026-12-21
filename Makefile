@@ -14,6 +14,8 @@ OFILES=\
 	task.o\
 	ip.o\
 
+TESTS=testfdwait
+
 all: $(LIB) echo httpload primes tcpload tcpproxy testdelay
 
 $(OFILES): taskimpl.h task.h 386-ucontext.h power-ucontext.h ip.h
@@ -53,8 +55,14 @@ testdelay: testdelay.o $(LIB)
 testdelay1: testdelay1.o $(LIB)
 	$(CC) -o testdelay1 testdelay1.o $(LIB)
 
+testfdwait: testfdwait.o $(LIB)
+	$(CC) -o testfdwait testfdwait.o $(LIB)
+
+check: $(TESTS)
+	for i in $(TESTS); do ./$$i || exit 1; done
+
 clean:
-	rm -f *.o echo primes tcpload tcpproxy httpload testdelay testdelay1 $(LIB)
+	rm -f *.o echo primes tcpload tcpproxy httpload testdelay testdelay1 $(TESTS) $(LIB)
 
 install: $(LIB)
 	cp $(LIB) /usr/local/lib
