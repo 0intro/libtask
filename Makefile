@@ -1,5 +1,8 @@
 LIB=libtask.a
 TCPLIBS=
+LIBS=
+# glibc before 2.17
+#LIBS=-lrt
 
 ASM=asm.o
 OFILES=\
@@ -14,7 +17,7 @@ OFILES=\
 	task.o\
 	ip.o\
 
-TESTS=testfdwait
+TESTS=testfdwait testclock
 
 all: $(LIB) echo httpload primes tcpload tcpproxy testdelay
 
@@ -35,28 +38,31 @@ $(LIB): $(OFILES)
 	ar rvc $(LIB) $(OFILES)
 
 echo: echo.o $(LIB)
-	$(CC) -o echo echo.o $(LIB)
+	$(CC) -o echo echo.o $(LIB) $(LIBS)
 
 primes: primes.o $(LIB)
-	$(CC) -o primes primes.o $(LIB)
+	$(CC) -o primes primes.o $(LIB) $(LIBS)
 
 tcpload: tcpload.o $(LIB)
-	$(CC) -o tcpload tcpload.o $(LIB)
+	$(CC) -o tcpload tcpload.o $(LIB) $(LIBS)
 
 tcpproxy: tcpproxy.o $(LIB)
-	$(CC) -o tcpproxy tcpproxy.o $(LIB) $(TCPLIBS)
+	$(CC) -o tcpproxy tcpproxy.o $(LIB) $(TCPLIBS) $(LIBS)
 
 httpload: httpload.o $(LIB)
-	$(CC) -o httpload httpload.o $(LIB)
+	$(CC) -o httpload httpload.o $(LIB) $(LIBS)
 
 testdelay: testdelay.o $(LIB)
-	$(CC) -o testdelay testdelay.o $(LIB)
+	$(CC) -o testdelay testdelay.o $(LIB) $(LIBS)
 
 testdelay1: testdelay1.o $(LIB)
-	$(CC) -o testdelay1 testdelay1.o $(LIB)
+	$(CC) -o testdelay1 testdelay1.o $(LIB) $(LIBS)
 
 testfdwait: testfdwait.o $(LIB)
-	$(CC) -o testfdwait testfdwait.o $(LIB)
+	$(CC) -o testfdwait testfdwait.o $(LIB) $(LIBS)
+
+testclock: testclock.o $(LIB)
+	$(CC) -o testclock testclock.o $(LIB) $(LIBS)
 
 check: $(TESTS)
 	for i in $(TESTS); do ./$$i || exit 1; done

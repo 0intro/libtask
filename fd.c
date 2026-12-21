@@ -52,7 +52,7 @@ fdtask(void *v)
 			if(now >= t->alarmtime)
 				ms = 0;
 			else if(now+5*1000*1000*1000LL >= t->alarmtime)
-				ms = (t->alarmtime - now)/1000000;
+				ms = (t->alarmtime - now + 999999)/1000000;
 			else
 				ms = 5000;
 		}
@@ -105,7 +105,7 @@ fdtask(void *v)
 			if(now >= t->alarmtime)
 				ms = 0;
 			else if(now+5*1000*1000*1000LL >= t->alarmtime)
-				ms = (t->alarmtime - now)/1000000;
+				ms = (t->alarmtime - now + 999999)/1000000;
 			else
 				ms = 5000;
 		}
@@ -336,7 +336,7 @@ fdnoblock(int fd)
 }
 
 static uvlong
-nsec(void)
+wallnsec(void)
 {
 	struct timeval tv;
 
@@ -344,4 +344,27 @@ nsec(void)
 		return -1;
 	return (uvlong)tv.tv_sec*1000*1000*1000 + tv.tv_usec*1000;
 }
+
+#ifdef CLOCK_MONOTONIC
+
+/* Nanoseconds on a clock that setting the system's clock leaves alone. */
+static uvlong
+nsec(void)
+{
+	struct timespec ts;
+
+	if(clock_gettime(CLOCK_MONOTONIC, &ts) < 0)
+		return wallnsec();
+	return (uvlong)ts.tv_sec*1000*1000*1000 + ts.tv_nsec;
+}
+
+#else
+
+static uvlong
+nsec(void)
+{
+	return wallnsec();
+}
+
+#endif
 
