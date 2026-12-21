@@ -1,6 +1,7 @@
 /* testfdwait: check that fdwait wakes each task once, also when two
- * tasks wait on one descriptor, and when errno holds an old EEXIST. It
- * is silent and exits 0 when every check passes.
+ * tasks wait on one descriptor, and when errno holds an old EEXIST, and
+ * that it takes a regular file as ready. It is silent and exits 0 when
+ * every check passes.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -93,6 +94,37 @@ nwatched(void)
 	return n;
 }
 
+/* A regular file is always ready. A task that reads one with fdread1,
+ * which waits before each read, lets a task that waits on a pipe run.
+ */
+static void
+checkfile(void)
+{
+	char name[] = "/tmp/testfdwait.XXXXXX", buf[1];
+	Waiter w;
+	int fd, i, n, p[2];
+
+	if((fd = mkstemp(name)) < 0 || pipe(p) < 0){
+		perror("testfdwait: mkstemp");
+		taskexitall(1);
+	}
+	unlink(name);
+	if(write(fd, "xyz", 3) != 3 || lseek(fd, 0, SEEK_SET) != 0 || write(p[1], "x", 1) != 1)
+		fail("write to file", fd);
+	w = (Waiter){p[0], NOERR, 0};
+	taskcreate(waittask, &w, STACK);
+	for(i=0; i<3; i++)
+		if((n = fdread1(fd, buf, 1)) != 1 || buf[0] != "xyz"[i])
+			fail("fdread1 of a regular file gave", n);
+	if(w.woke != 1){
+		fprintf(stderr, "testfdwait: a task on a pipe woke %d times during 3 file reads, want 1\n", w.woke);
+		failed = 1;
+	}
+	close(fd);
+	close(p[0]);
+	close(p[1]);
+}
+
 void
 taskmain(int argc, char **argv)
 {
@@ -140,5 +172,6 @@ taskmain(int argc, char **argv)
 		fail("descriptors left open after every task woke:", n);
 	if((n = nwatched() - n0) != 0)
 		fail("descriptors still watched after every task woke:", n);
+	checkfile();
 	taskexitall(failed);
 }

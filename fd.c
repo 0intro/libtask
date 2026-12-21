@@ -216,6 +216,11 @@ fdwait(int fd, int rw)
 	ev.events = bits;
 	ev.data.ptr = taskrunning;
 	r = epoll_ctl(epfd, EPOLL_CTL_ADD, fd, &ev);
+	if(r < 0 && errno == EPERM){
+		/* a regular file, say, which is always ready */
+		taskdelay(0);
+		return;
+	}
 	duped = 0;
 	if(r < 0 && errno == EEXIST){
 		duped = 1;
