@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <errno.h>
+#include <signal.h>
 #include <unistd.h>
 #include <task.h>
 #include <stdlib.h>
@@ -41,6 +42,7 @@ taskmain(int argc, char **argv)
 	}
 	server = argv[2];
 	port = atoi(argv[3]);
+	signal(SIGPIPE, SIG_IGN);
 
 	if((fd = netannounce(TCP, 0, atoi(argv[1]))) < 0){
 		fprintf(stderr, "cannot announce on tcp port %d: %s\n", atoi(argv[1]), strerror(errno));
@@ -92,7 +94,8 @@ copy(Conn *c, int rfd, int wfd)
 	char buf[2048];
 
 	while((n = fdread(rfd, buf, sizeof buf)) > 0)
-		fdwrite(wfd, buf, n);
+		if(fdwrite(wfd, buf, n) != n)
+			break;
 	shutdown(wfd, SHUT_WR);
 	if(--c->ntask > 0)
 		return;
