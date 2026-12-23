@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <errno.h>
+#include <signal.h>
 #include <unistd.h>
 #include <task.h>
 #include <stdlib.h>
@@ -43,6 +44,7 @@ taskmain(int argc, char **argv)
 		taskexitall(1);
 	}
 	server = argv[1];
+	signal(SIGPIPE, SIG_IGN);
 
 	if((fd = netannounce(TCP, 0, atoi(argv[2]))) < 0){
 		fprintf(stderr, "cannot announce on tcp port %d: %s\n", atoi(argv[1]), strerror(errno));
