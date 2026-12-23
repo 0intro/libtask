@@ -254,8 +254,10 @@ fdwait(int fd, int rw)
 	w.fd = fd;
 	ev.data.ptr = &w;
 	r = addwaiter(&w, &ev);
-	if(r < 0 && errno == EPERM){
-		/* a regular file, say, which is always ready */
+	if(r < 0 && (errno == EPERM || errno == EBADF)){
+		/* A regular file, say, is always ready. A read of a closed
+		 * descriptor fails at once.
+		 */
 		taskdelay(0);
 		return;
 	}

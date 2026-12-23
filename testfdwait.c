@@ -1,8 +1,8 @@
 /* testfdwait: check that fdwait wakes each task once, also when two
  * tasks wait on one descriptor, when errno holds an old EEXIST, and when
  * another task closes the descriptor or gets its number again, and that
- * it takes a regular file as ready. It is silent and exits 0 when every
- * check passes.
+ * it takes a regular file and a closed descriptor as ready. It is silent
+ * and exits 0 when every check passes.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -299,6 +299,23 @@ checkdup(void)
 	close(p[1]);
 }
 
+/* A task that waits on a descriptor already closed wakes, and learns of
+ * it when it reads.
+ */
+static void
+checkclosed(void)
+{
+	Waiter w;
+	int p[2];
+
+	makepipe(p);
+	close(p[0]);
+	close(p[1]);
+	w = (Waiter){p[0], NOERR, 0};
+	taskcreate(waittask, &w, STACK);
+	checkwoke("descriptor closed before the wait", &w, &w);
+}
+
 void
 taskmain(int argc, char **argv)
 {
@@ -344,6 +361,7 @@ taskmain(int argc, char **argv)
 	checkreuse();
 	checktaken();
 	checkdup();
+	checkclosed();
 	if((n = nopen() - nfd) != 0)
 		fail("descriptors left open after every task woke:", n);
 	if((n = nwatched() - n0) != 0)
