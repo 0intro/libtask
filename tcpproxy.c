@@ -13,25 +13,20 @@ enum
 
 static int verbose;
 
+/* A connection that two tasks copy, one in each direction. */
+typedef struct Conn Conn;
+struct Conn
+{
+	int	fd;
+	int	remotefd;
+	int	ntask;	/* tasks that still use the descriptors */
+};
+
 char *server;
 int port;
 void proxytask(void*);
-void rwtask(void*);
-
-int*
-mkfd2(int fd1, int fd2)
-{
-	int *a;
-
-	a = malloc(2*sizeof a[0]);
-	if(a == 0){
-		fprintf(stderr, "out of memory\n");
-		abort();
-	}
-	a[0] = fd1;
-	a[1] = fd2;
-	return a;
-}
+void sendtask(void*);
+void recvtask(void*);
 
 void
 taskmain(int argc, char **argv)
@@ -67,6 +62,7 @@ void
 proxytask(void *v)
 {
 	int fd, remotefd;
+	Conn *c;
 
 	fd = (int)(uintptr_t)v;
 	if((remotefd = netdial(TCP, server, port)) < 0){
@@ -77,24 +73,49 @@ proxytask(void *v)
 	if(verbose)
 		fprintf(stderr, "connected to %s:%d\n", server, port);
 
-	taskcreate(rwtask, mkfd2(fd, remotefd), STACK);
-	taskcreate(rwtask, mkfd2(remotefd, fd), STACK);
+	c = malloc(sizeof *c);
+	if(c == 0){
+		fprintf(stderr, "out of memory\n");
+		abort();
+	}
+	c->fd = fd;
+	c->remotefd = remotefd;
+	c->ntask = 2;
+	taskcreate(sendtask, c, STACK);
+	taskcreate(recvtask, c, STACK);
 }
 
-void
-rwtask(void *v)
+static void
+copy(Conn *c, int rfd, int wfd)
 {
-	int *a, rfd, wfd, n;
+	int n;
 	char buf[2048];
-
-	a = v;
-	rfd = a[0];
-	wfd = a[1];
-	free(a);
 
 	while((n = fdread(rfd, buf, sizeof buf)) > 0)
 		fdwrite(wfd, buf, n);
 	shutdown(wfd, SHUT_WR);
-	close(rfd);
+	if(--c->ntask > 0)
+		return;
+	close(c->fd);
+	close(c->remotefd);
+	free(c);
+}
+
+void
+sendtask(void *v)
+{
+	Conn *c;
+
+	c = v;
+	copy(c, c->fd, c->remotefd);
+}
+
+void
+recvtask(void *v)
+{
+	Conn *c;
+
+	c = v;
+	copy(c, c->remotefd, c->fd);
 }
 
