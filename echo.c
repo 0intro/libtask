@@ -40,14 +40,14 @@ taskmain(int argc, char **argv)
 	char remote[46];
 
 	if(argc != 3){
-		fprintf(stderr, "usage: tcpproxy server port\n");
+		fprintf(stderr, "usage: echo server port\n");
 		taskexitall(1);
 	}
 	server = argv[1];
 	signal(SIGPIPE, SIG_IGN);
 
 	if((fd = netannounce(TCP, 0, atoi(argv[2]))) < 0){
-		fprintf(stderr, "cannot announce on tcp port %d: %s\n", atoi(argv[1]), strerror(errno));
+		fprintf(stderr, "cannot announce on tcp port %d: %s\n", atoi(argv[2]), strerror(errno));
 		taskexitall(1);
 	}
 	if(fdnoblock(fd) < 0){
