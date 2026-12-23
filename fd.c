@@ -16,6 +16,8 @@ struct Fdwaiter
 };
 
 static int epfd;
+static Fdwaiter **lastwaiter;	/* by descriptor: the last to wait on it */
+static int nlastwaiter;
 #else
 enum
 {
@@ -74,9 +76,13 @@ fdtask(void *v)
 
 		/* wake up the guys who deserve it */
 		for(i=0; i<nevents; i++){
-			/* before any task can close w->fd and reuse its number */
+			/* Free w's number before any task can close it and use
+			 * it again. If one did while w waited, the number can
+			 * be another waiter's.
+			 */
 			w = events[i].data.ptr;
-			epoll_ctl(epfd, EPOLL_CTL_DEL, w->fd, &events[i]);
+			if(lastwaiter[w->fd] == w)
+				epoll_ctl(epfd, EPOLL_CTL_DEL, w->fd, &events[i]);
 			taskready(w->task);
 		}
 
@@ -199,6 +205,22 @@ taskdelay(uint ms)
 
 #if USE_EPOLL
 
+/* Have epoll watch w->fd for w. */
+static int
+addwaiter(Fdwaiter *w, struct epoll_event *ev)
+{
+	if(epoll_ctl(epfd, EPOLL_CTL_ADD, w->fd, ev) < 0)
+		return -1;
+	if(w->fd >= nlastwaiter){
+		nlastwaiter = 2*w->fd + 1;
+		lastwaiter = realloc(lastwaiter, nlastwaiter*sizeof lastwaiter[0]);
+		if(lastwaiter == nil)
+			abort();
+	}
+	lastwaiter[w->fd] = w;
+	return 0;
+}
+
 void
 fdwait(int fd, int rw)
 {
@@ -231,7 +253,7 @@ fdwait(int fd, int rw)
 	w.task = taskrunning;
 	w.fd = fd;
 	ev.data.ptr = &w;
-	r = epoll_ctl(epfd, EPOLL_CTL_ADD, fd, &ev);
+	r = addwaiter(&w, &ev);
 	if(r < 0 && errno == EPERM){
 		/* a regular file, say, which is always ready */
 		taskdelay(0);
@@ -244,7 +266,7 @@ fdwait(int fd, int rw)
 		if(fd < 0)
 			abort();
 		w.fd = fd;
-		r = epoll_ctl(epfd, EPOLL_CTL_ADD, fd, &ev);
+		r = addwaiter(&w, &ev);
 	}
 	if(r < 0)
 		abort();

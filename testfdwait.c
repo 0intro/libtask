@@ -231,6 +231,38 @@ checkreuse(void)
 	close(newpipe[1]);
 }
 
+/* Close a descriptor on which two tasks wait, and have a third wait on
+ * a new pipe with the same number. Under epoll, data in the old pipe
+ * wakes the first task, and must leave the third waiting for its own.
+ */
+static void
+checktaken(void)
+{
+	Waiter r, e, w;
+	int p[2], q[2];
+
+	makepipe(p);
+	r = (Waiter){p[0], NOERR, 0};
+	e = (Waiter){p[0], NOERR, 0};
+	taskcreate(waittask, &r, STACK);
+	taskcreate(waiterror, &e, STACK);
+	taskdelay(5);
+	close(p[0]);
+	makepipe(q);
+	w = (Waiter){q[0], NOERR, 0};
+	taskcreate(waittask, &w, STACK);
+	taskdelay(5);
+	write(p[1], "x", 1);
+	taskdelay(20);
+	if(write(q[1], "x", 1) != 1)
+		fail("write to pipe", q[1]);
+	checkwoke("descriptor with the number of a closed one", &r, &w);
+	close(p[1]);
+	close(q[1]);
+	checkwoke("closed descriptor whose number is taken", &e, &e);
+	close(q[0]);
+}
+
 void
 taskmain(int argc, char **argv)
 {
@@ -274,6 +306,7 @@ taskmain(int argc, char **argv)
 		}
 	checkclose();
 	checkreuse();
+	checktaken();
 	if((n = nopen() - nfd) != 0)
 		fail("descriptors left open after every task woke:", n);
 	if((n = nwatched() - n0) != 0)
