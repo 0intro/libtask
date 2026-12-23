@@ -7,6 +7,14 @@
 #include <fcntl.h>
 
 #if USE_EPOLL
+/* A task that waits, and the descriptor that epoll knows it by. */
+typedef struct Fdwaiter Fdwaiter;
+struct Fdwaiter
+{
+	Task	*task;
+	int	fd;
+};
+
 static int epfd;
 #else
 enum
@@ -31,6 +39,7 @@ fdtask(void *v)
 {
 	struct epoll_event events[1000];
 	int i, ms, nevents;
+	Fdwaiter *w;
 	Task *t;
 	uvlong now;
 
@@ -65,7 +74,10 @@ fdtask(void *v)
 
 		/* wake up the guys who deserve it */
 		for(i=0; i<nevents; i++){
-			taskready((Task *)events[i].data.ptr);
+			/* before any task can close w->fd and reuse its number */
+			w = events[i].data.ptr;
+			epoll_ctl(epfd, EPOLL_CTL_DEL, w->fd, &events[i]);
+			taskready(w->task);
 		}
 
 		now = nsec();
@@ -191,6 +203,7 @@ void
 fdwait(int fd, int rw)
 {
 	struct epoll_event ev;
+	Fdwaiter w;
 	int bits, duped, r;
 
 	if(!startedfdtask){
@@ -213,8 +226,11 @@ fdwait(int fd, int rw)
 	}
 
 	memset(&ev, 0, sizeof(ev));
-	ev.events = bits;
-	ev.data.ptr = taskrunning;
+	/* epoll keeps an fd that is closed while a dup of it is open */
+	ev.events = bits | EPOLLONESHOT;
+	w.task = taskrunning;
+	w.fd = fd;
+	ev.data.ptr = &w;
 	r = epoll_ctl(epfd, EPOLL_CTL_ADD, fd, &ev);
 	if(r < 0 && errno == EPERM){
 		/* a regular file, say, which is always ready */
@@ -227,12 +243,12 @@ fdwait(int fd, int rw)
 		fd = dup(fd);
 		if(fd < 0)
 			abort();
+		w.fd = fd;
 		r = epoll_ctl(epfd, EPOLL_CTL_ADD, fd, &ev);
 	}
 	if(r < 0)
 		abort();
 	taskswitch();
-	epoll_ctl(epfd, EPOLL_CTL_DEL, fd, &ev);
 	if(duped)
 		close(fd);
 }

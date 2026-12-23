@@ -1,7 +1,8 @@
 /* testfdwait: check that fdwait wakes each task once, also when two
- * tasks wait on one descriptor, and when errno holds an old EEXIST, and
- * that it takes a regular file as ready. It is silent and exits 0 when
- * every check passes.
+ * tasks wait on one descriptor, when errno holds an old EEXIST, and when
+ * another task closes the descriptor or gets its number again, and that
+ * it takes a regular file as ready. It is silent and exits 0 when every
+ * check passes.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -56,6 +57,16 @@ waittask(void *v)
 	if(w->err != NOERR)
 		errno = w->err;
 	fdwait(w->fd, 'r');
+	w->woke++;
+}
+
+static void
+waiterror(void *v)
+{
+	Waiter *w;
+
+	w = v;
+	fdwait(w->fd, 'e');
 	w->woke++;
 }
 
@@ -125,6 +136,101 @@ checkfile(void)
 	close(p[1]);
 }
 
+static void
+makepipe(int *p)
+{
+	if(pipe(p) < 0){
+		perror("testfdwait: pipe");
+		taskexitall(1);
+	}
+}
+
+/* Give two tasks time to wake, and then time to run twice to one that
+ * is readied twice.
+ */
+static void
+checkwoke(char *what, Waiter *a, Waiter *b)
+{
+	int n;
+
+	for(n=0; n<100 && (!a->woke || !b->woke); n++)
+		taskdelay(1);
+	taskdelay(20);
+	if(a->woke != 1 || b->woke != 1){
+		fprintf(stderr, "testfdwait: %s: tasks woke %d and %d times, want 1 and 1\n", what, a->woke, b->woke);
+		failed = 1;
+	}
+}
+
+/* Close a descriptor on which two tasks wait. Under epoll, data wakes
+ * one of them, and the other waits on for an error. Under poll, the
+ * close wakes both.
+ */
+static void
+checkclose(void)
+{
+	Waiter r, e;
+	int p[2];
+
+	makepipe(p);
+	r = (Waiter){p[0], NOERR, 0};
+	e = (Waiter){p[0], NOERR, 0};
+	taskcreate(waittask, &r, STACK);
+	taskcreate(waiterror, &e, STACK);
+	taskdelay(5);
+	close(p[0]);
+	write(p[1], "x", 1);
+	taskdelay(20);
+	close(p[1]);
+	checkwoke("closed descriptor", &r, &e);
+}
+
+static int oldpipe[2], newpipe[2];
+
+/* Wait on a pipe, put newpipe in the place of oldpipe, and wait on it. */
+static void
+replacer(void *v)
+{
+	Waiter *w;
+
+	w = v;
+	fdwait(w->fd, 'r');
+	close(oldpipe[0]);
+	makepipe(newpipe);
+	fdwait(newpipe[0], 'r');
+	w->woke++;
+}
+
+/* Two tasks are ready at once. The first to run closes the descriptor
+ * of the second, and waits on a new one with the same number.
+ */
+static void
+checkreuse(void)
+{
+	Waiter a, b;
+	int p[2];
+
+	makepipe(p);
+	makepipe(oldpipe);
+	a = (Waiter){oldpipe[0], NOERR, 0};
+	b = (Waiter){p[0], NOERR, 0};
+	taskcreate(waittask, &a, STACK);
+	taskcreate(replacer, &b, STACK);
+	taskdelay(5);
+	/* the replacer's pipe comes first, so that the replacer does */
+	if(write(p[1], "x", 1) != 1 || write(oldpipe[1], "x", 1) != 1)
+		fail("write to pipe", p[1]);
+	taskdelay(20);
+	if(write(newpipe[1], "x", 1) != 1)
+		fail("write to pipe", newpipe[1]);
+	checkwoke("reused descriptor", &a, &b);
+	close(p[0]);
+	close(p[1]);
+	close(oldpipe[1]);
+	close(newpipe[0]);
+	close(newpipe[1]);
+}
+
 void
 taskmain(int argc, char **argv)
 {
@@ -134,13 +240,11 @@ taskmain(int argc, char **argv)
 	(void)argc;
 	(void)argv;
 	signal(SIGALRM, timeout);
+	signal(SIGPIPE, SIG_IGN);
 	alarm(TIMEOUT);
 	n0 = nwatched();
 	for(i=0; i<3; i++)
-		if(pipe(p[i]) < 0){
-			perror("testfdwait: pipe");
-			taskexitall(1);
-		}
+		makepipe(p[i]);
 	/* open the poll task's own descriptor, if it has one */
 	taskdelay(1);
 	nfd = nopen();
@@ -168,6 +272,8 @@ taskmain(int argc, char **argv)
 			fprintf(stderr, "testfdwait: task %d woke %d times, want 1\n", i, w[i].woke);
 			failed = 1;
 		}
+	checkclose();
+	checkreuse();
 	if((n = nopen() - nfd) != 0)
 		fail("descriptors left open after every task woke:", n);
 	if((n = nwatched() - n0) != 0)
