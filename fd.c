@@ -266,6 +266,8 @@ fdwait(int fd, int rw)
 		if(fd < 0)
 			abort();
 		w.fd = fd;
+		/* epoll can watch the number for a descriptor since closed */
+		epoll_ctl(epfd, EPOLL_CTL_DEL, fd, &ev);
 		r = addwaiter(&w, &ev);
 	}
 	if(r < 0)

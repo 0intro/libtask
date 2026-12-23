@@ -263,6 +263,42 @@ checktaken(void)
 	close(q[0]);
 }
 
+/* Close a descriptor on which a task waits, while a dup of it is open.
+ * Then two tasks wait on the dup, and the second of them waits by the
+ * number of the closed one.
+ */
+static void
+checkdup(void)
+{
+	Waiter a, b, c;
+	char buf[1];
+	int p[2], fd;
+
+	makepipe(p);
+	if((fd = dup(p[0])) < 0)
+		fail("dup of", p[0]);
+	a = (Waiter){p[0], NOERR, 0};
+	taskcreate(waittask, &a, STACK);
+	taskdelay(5);
+	close(p[0]);
+	if(write(p[1], "x", 1) != 1)
+		fail("write to pipe", p[1]);
+	taskdelay(20);
+	if(read(fd, buf, 1) != 1)
+		fail("read from pipe", fd);
+	b = (Waiter){fd, NOERR, 0};
+	c = (Waiter){fd, NOERR, 0};
+	taskcreate(waittask, &b, STACK);
+	taskcreate(waittask, &c, STACK);
+	taskdelay(5);
+	if(write(p[1], "x", 1) != 1)
+		fail("write to pipe", p[1]);
+	checkwoke("dup of a closed descriptor", &b, &c);
+	checkwoke("closed descriptor with a dup", &a, &a);
+	close(fd);
+	close(p[1]);
+}
+
 void
 taskmain(int argc, char **argv)
 {
@@ -307,6 +343,7 @@ taskmain(int argc, char **argv)
 	checkclose();
 	checkreuse();
 	checktaken();
+	checkdup();
 	if((n = nopen() - nfd) != 0)
 		fail("descriptors left open after every task woke:", n);
 	if((n = nwatched() - n0) != 0)
