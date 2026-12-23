@@ -156,7 +156,6 @@ netlookup(char *name, unsigned char *ip)
 	}
 
 	taskstate("netlookup failed");
-	freeaddrinfo(result);
 	return -1;
 }
 

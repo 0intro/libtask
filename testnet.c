@@ -1,7 +1,10 @@
 /* testnet: check that each of two tasks that wait in netaccept on one
- * port gets a connection. It is silent and exits 0 when each does.
+ * port gets a connection, and that netlookup returns -1 for a name that
+ * it cannot find, also after one that it can. It is silent and exits 0
+ * when both checks pass.
  */
 #include <stdio.h>
+#include <string.h>
 #include <signal.h>
 #include <unistd.h>
 #include <arpa/inet.h>
@@ -11,6 +14,7 @@
 
 enum {
 	STACK = 32768,
+	LABEL = 100,	/* DNS allows 63 bytes between dots */
 	TIMEOUT = 30	/* seconds before a hang fails the test */
 };
 
@@ -76,6 +80,21 @@ checkaccept(void)
 	close(lfd);
 }
 
+static void
+checklookup(void)
+{
+	unsigned char ip[16];
+	char name[LABEL+1];
+	int n;
+
+	memset(name, 'x', LABEL);
+	name[LABEL] = '\0';
+	if((n = netlookup("localhost", ip)) != 0)
+		fail("netlookup of localhost gave", n);
+	if((n = netlookup(name, ip)) != -1)
+		fail("netlookup of a name that is too long gave", n);
+}
+
 void
 taskmain(int argc, char **argv)
 {
@@ -84,5 +103,6 @@ taskmain(int argc, char **argv)
 	signal(SIGALRM, timeout);
 	alarm(TIMEOUT);
 	checkaccept();
+	checklookup();
 	taskexitall(failed);
 }
