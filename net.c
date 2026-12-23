@@ -92,11 +92,14 @@ netaccept(int fd, char *server, int *port)
 	struct sockaddr_storage ss;
 	socklen_t len;
 
-	fdwait(fd, 'r');
-
-	taskstate("netaccept");
-	len = sizeof ss;
-	if((cfd = accept(fd, (void*)&ss, &len)) < 0){
+	/* another task can take the connection first */
+	do{
+		fdwait(fd, 'r');
+		taskstate("netaccept");
+		len = sizeof ss;
+		cfd = accept(fd, (void*)&ss, &len);
+	}while(cfd < 0 && errno == EAGAIN);
+	if(cfd < 0){
 		taskstate("accept failed");
 		return -1;
 	}

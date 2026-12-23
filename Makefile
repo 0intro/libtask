@@ -17,7 +17,7 @@ OFILES=\
 	task.o\
 	ip.o\
 
-TESTS=testfdwait testclock
+TESTS=testfdwait testclock testnet
 
 all: $(LIB) echo httpload primes tcpload tcpproxy testdelay
 
@@ -63,6 +63,9 @@ testfdwait: testfdwait.o $(LIB)
 
 testclock: testclock.o $(LIB)
 	$(CC) -o testclock testclock.o $(LIB) $(LIBS)
+
+testnet: testnet.o $(LIB)
+	$(CC) -o testnet testnet.o $(LIB) $(TCPLIBS) $(LIBS)
 
 check: $(TESTS)
 	for i in $(TESTS); do ./$$i || exit 1; done
