@@ -54,7 +54,12 @@ taskmain(int argc, char **argv)
 		fprintf(stderr, "fdnoblock\n");
 		taskexitall(1);
 	}
-	while((cfd = netaccept(fd, remote, &rport)) >= 0){
+	for(;;){
+		if((cfd = netaccept(fd, remote, &rport)) < 0){
+			/* out of descriptors, say, until connections close */
+			taskdelay(100);
+			continue;
+		}
 		if(verbose)
 			fprintf(stderr, "connection from %s:%d\n", remote, rport);
 		taskcreate(echotask, (void*)(uintptr_t)cfd, STACK);
