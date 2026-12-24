@@ -46,8 +46,8 @@ taskmain(int argc, char **argv)
 	server = argv[1];
 	signal(SIGPIPE, SIG_IGN);
 
-	if((fd = netannounce(TCP, 0, atoi(argv[2]))) < 0){
-		fprintf(stderr, "cannot announce on tcp port %d: %s\n", atoi(argv[2]), strerror(errno));
+	if((fd = netannounce(TCP, server, atoi(argv[2]))) < 0){
+		fprintf(stderr, "cannot announce on %s, tcp port %d: %s\n", server, atoi(argv[2]), strerror(errno));
 		taskexitall(1);
 	}
 	if(fdnoblock(fd) < 0){
