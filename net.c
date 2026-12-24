@@ -16,6 +16,15 @@ family(unsigned char *addr)
 	return AF_INET6;
 }
 
+/* The BSDs refuse an address whose length is not that of its family. */
+static socklen_t
+addrlen(struct sockaddr_storage *ss)
+{
+	if(ss->ss_family == AF_INET)
+		return sizeof(struct sockaddr_in);
+	return sizeof(struct sockaddr_in6);
+}
+
 int
 netannounce(int istcp, char *server, int port)
 {
@@ -68,7 +77,7 @@ netannounce(int istcp, char *server, int port)
 		}
 	}
 
-	if(bind(fd, (struct sockaddr*)&ss, sizeof ss) < 0){
+	if(bind(fd, (struct sockaddr*)&ss, addrlen(&ss)) < 0){
 		taskstate("bind failed");
 		close(fd);
 		return -1;
@@ -204,7 +213,7 @@ netdial(int istcp, char *server, int port)
 		break;
 	}
 
-	if(connect(fd, (struct sockaddr*)&ss, sizeof ss) < 0 && errno != EINPROGRESS){
+	if(connect(fd, (struct sockaddr*)&ss, addrlen(&ss)) < 0 && errno != EINPROGRESS){
 		taskstate("connect failed");
 		close(fd);
 		return -1;
