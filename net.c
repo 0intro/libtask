@@ -143,14 +143,21 @@ netaccept(int fd, char *server, int *port)
 int
 netlookup(char *name, unsigned char *ip)
 {
-	struct addrinfo *result;
+	struct addrinfo hints, *result;
+	int r;
 
-	if(parseip(ip, name) == 0)
-		return 0;
-
-	/* BUG - Name resolution blocks.  Need a non-blocking DNS. */
-	taskstate("netlookup");
-	if(getaddrinfo(name, NULL, NULL, &result) == 0) {
+	/* Without hints, glibc refuses ::1 on a host with no other IPv6
+	 * address.
+	 */
+	memset(&hints, 0, sizeof hints);
+	hints.ai_flags = AI_NUMERICHOST;
+	r = getaddrinfo(name, NULL, &hints, &result);
+	if(r != 0) {
+		/* BUG - Name resolution blocks.  Need a non-blocking DNS. */
+		taskstate("netlookup");
+		r = getaddrinfo(name, NULL, NULL, &result);
+	}
+	if(r == 0) {
 		switch (result->ai_family) {
 		case AF_INET:
 			v4tov6(ip, (unsigned char*)&((struct sockaddr_in*)result->ai_addr)->sin_addr.s_addr);

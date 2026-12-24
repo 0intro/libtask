@@ -1,7 +1,8 @@
 /* testnet: check that each of two tasks that wait in netaccept on one
- * port gets a connection, and that netlookup returns -1 for a name that
- * it cannot find, also after one that it can. It is silent and exits 0
- * when both checks pass.
+ * port gets a connection, and that netlookup takes a numeric address of
+ * either family, and returns -1 for a name that it cannot find, also
+ * after one that it can. It is silent and exits 0 when every check
+ * passes.
  */
 #include <stdio.h>
 #include <string.h>
@@ -83,12 +84,19 @@ checkaccept(void)
 static void
 checklookup(void)
 {
+	static unsigned char v4[16] = {
+		0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 127, 0, 0, 1
+	};
 	unsigned char ip[16];
 	char name[LABEL+1];
 	int n;
 
 	memset(name, 'x', LABEL);
 	name[LABEL] = '\0';
+	if((n = netlookup("127.0.0.1", ip)) != 0 || memcmp(ip, v4, sizeof ip) != 0)
+		fail("netlookup of 127.0.0.1 gave", n);
+	if((n = netlookup("::1", ip)) != 0 || memcmp(ip, &in6addr_loopback, sizeof ip) != 0)
+		fail("netlookup of ::1 gave", n);
 	if((n = netlookup("localhost", ip)) != 0)
 		fail("netlookup of localhost gave", n);
 	if((n = netlookup(name, ip)) != -1)

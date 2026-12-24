@@ -1,5 +1,4 @@
 #include "taskimpl.h"
-#include <ctype.h>
 #include <string.h>
 #include "ip.h"
 
@@ -41,108 +40,6 @@ nhgets(void *p)
 
 	a = p;
 	return (a[0]<<8)|(a[1]<<0);
-}
-
-char*
-v4parseip(unsigned char *to, char *from)
-{
-	int i;
-	char *p;
-
-	p = from;
-	for(i = 0; i < 4 && *p; i++){
-		to[i] = strtoul(p, &p, 0);
-		if(*p == '.')
-			p++;
-	}
-	switch(CLASS(to)){
-	case 0:	/* class A - 1 uchar net */
-	case 1:
-		if(i == 3){
-			to[3] = to[2];
-			to[2] = to[1];
-			to[1] = 0;
-		} else if (i == 2){
-			to[3] = to[1];
-			to[1] = 0;
-		}
-		break;
-	case 2:	/* class B - 2 uchar net */
-		if(i == 3){
-			to[3] = to[2];
-			to[2] = 0;
-		}
-		break;
-	}
-	return p;
-}
-
-static int
-ipcharok(int c)
-{
-	return c == '.' || c == ':' || (isascii(c) && isxdigit(c));
-}
-
-static int
-delimchar(int c)
-{
-	if(c == '\0')
-		return 1;
-	if(c == '.' || c == ':' || (isascii(c) && isalnum(c)))
-		return 0;
-	return 1;
-}
-
-uint32_t
-parseip(uchar *to, char *from)
-{
-	int i, elipsis = 0, v4 = 1;
-	uint32_t x;
-	char *p, *op;
-
-	memset(to, 0, IPaddrlen);
-	p = from;
-	for(i = 0; i < IPaddrlen && ipcharok(*p); i+=2){
-		op = p;
-		x = strtoul(p, &p, 16);
-		if(*p == '.' || (*p == 0 && i == 0)){	/* ends with v4? */
-			p = v4parseip(to+i, op);
-			i += 4;
-			break;
-		}
-		/* v6: at most 4 hex digits, followed by colon or delim */
-		if(x != (ushort)x || (*p != ':' && !delimchar(*p))) {
-			memset(to, 0, IPaddrlen);
-			return -1;			/* parse error */
-		}
-		to[i] = x>>8;
-		to[i+1] = x;
-		if(*p == ':'){
-			v4 = 0;
-			if(*++p == ':'){	/* :: is elided zero short(s) */
-				if (elipsis) {
-					memset(to, 0, IPaddrlen);
-					return -1;	/* second :: */
-				}
-				elipsis = i+2;
-				p++;
-			}
-		} else if (p == op)		/* strtoul made no progress? */
-			break;
-	}
-	if (p == from || !delimchar(*p)) {
-		memset(to, 0, IPaddrlen);
-		return -1;				/* parse error */
-	}
-	if(i < IPaddrlen){
-		memmove(&to[elipsis+IPaddrlen-i], &to[elipsis], i-elipsis);
-		memset(&to[elipsis], 0, IPaddrlen-i);
-	}
-	if(v4){
-		to[10] = to[11] = 0xff;
-		return nhgetl(to + IPv4off);
-	} else
-		return 6;
 }
 
 uchar IPnoaddr[IPaddrlen];
