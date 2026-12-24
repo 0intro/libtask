@@ -300,6 +300,35 @@ checkdup(void)
 	close(p[1]);
 }
 
+/* As checkdup, with the first task still waiting when the others wait on
+ * the dup.
+ */
+static void
+checkdupwait(void)
+{
+	Waiter a, b, c;
+	int p[2], fd;
+
+	makepipe(p);
+	if((fd = dup(p[0])) < 0)
+		fail("dup of", p[0]);
+	a = (Waiter){p[0], NOERR, 0};
+	taskcreate(waittask, &a, STACK);
+	taskdelay(5);
+	close(p[0]);
+	b = (Waiter){fd, NOERR, 0};
+	c = (Waiter){fd, NOERR, 0};
+	taskcreate(waittask, &b, STACK);
+	taskcreate(waittask, &c, STACK);
+	taskdelay(5);
+	if(write(p[1], "x", 1) != 1)
+		fail("write to pipe", p[1]);
+	checkwoke("dup of a closed descriptor that is waited on", &b, &c);
+	checkwoke("closed descriptor with a dup that is waited on", &a, &a);
+	close(fd);
+	close(p[1]);
+}
+
 /* A task that waits on a descriptor already closed wakes, and learns of
  * it when it reads.
  */
@@ -394,6 +423,7 @@ taskmain(int argc, char **argv)
 	checkreuse();
 	checktaken();
 	checkdup();
+	checkdupwait();
 	checkclosed();
 	checkfull();
 	if((n = nopen() - nfd) != 0)

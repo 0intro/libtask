@@ -237,7 +237,7 @@ fdwait(int fd, int rw)
 {
 	struct epoll_event ev;
 	Fdwaiter w;
-	int bits, duped, r;
+	int bits, duped, n, r;
 
 	if(!startedfdtask){
 		startedfdtask = 1;
@@ -276,13 +276,16 @@ fdwait(int fd, int rw)
 	if(r < 0 && errno == EEXIST){
 		duped = 1;
 		w.fd = dup(fd);
+		/* epoll can watch the number for a descriptor since closed */
+		while(w.fd >= 0 && (r = addwaiter(&w, &ev)) < 0 && errno == EEXIST){
+			n = w.fd;
+			w.fd = fcntl(fd, F_DUPFD, n+1);
+			close(n);
+		}
 		if(w.fd < 0){
 			pollwait(fd, rw);
 			return;
 		}
-		/* epoll can watch the number for a descriptor since closed */
-		epoll_ctl(epfd, EPOLL_CTL_DEL, w.fd, &ev);
-		r = addwaiter(&w, &ev);
 	}
 	if(r < 0)
 		abort();
