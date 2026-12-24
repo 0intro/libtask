@@ -1,6 +1,7 @@
 #include "taskimpl.h"
 #if USE_EPOLL
 #include <sys/epoll.h>
+#include <sys/stat.h>
 #endif
 #include <sys/poll.h>
 #include <fcntl.h>
@@ -12,11 +13,13 @@ struct Fdwaiter
 {
 	Task	*task;
 	int	fd;
+	dev_t	dev;	/* fd's file, set if others wait by its number */
+	ino_t	ino;
 };
 
 static int epfd;
-static Fdwaiter **lastwaiter;	/* by descriptor: the last to wait on it */
-static int nlastwaiter;
+static int *nwaiter;	/* by descriptor: how many wait by its number */
+static int nnwaiter;
 #else
 enum
 {
@@ -34,6 +37,15 @@ static int sleepingcounted;
 static uvlong nsec(void);
 
 #if USE_EPOLL
+
+/* Whether w->fd is still the file that w waits on. */
+static int
+samefile(Fdwaiter *w)
+{
+	struct stat st;
+
+	return fstat(w->fd, &st) == 0 && st.st_dev == w->dev && st.st_ino == w->ino;
+}
 
 void
 fdtask(void *v)
@@ -80,7 +92,7 @@ fdtask(void *v)
 			 * be another waiter's.
 			 */
 			w = events[i].data.ptr;
-			if(lastwaiter[w->fd] == w)
+			if(--nwaiter[w->fd] == 0 || samefile(w))
 				epoll_ctl(epfd, EPOLL_CTL_DEL, w->fd, &events[i]);
 			taskready(w->task);
 		}
@@ -208,15 +220,24 @@ taskdelay(uint ms)
 static int
 addwaiter(Fdwaiter *w, struct epoll_event *ev)
 {
+	struct stat st;
+	int n;
+
 	if(epoll_ctl(epfd, EPOLL_CTL_ADD, w->fd, ev) < 0)
 		return -1;
-	if(w->fd >= nlastwaiter){
-		nlastwaiter = 2*w->fd + 1;
-		lastwaiter = realloc(lastwaiter, nlastwaiter*sizeof lastwaiter[0]);
-		if(lastwaiter == nil)
+	if(w->fd >= nnwaiter){
+		n = nnwaiter;
+		nnwaiter = 2*w->fd + 1;
+		nwaiter = realloc(nwaiter, nnwaiter*sizeof nwaiter[0]);
+		if(nwaiter == nil)
 			abort();
+		memset(nwaiter+n, 0, (nnwaiter-n)*sizeof nwaiter[0]);
 	}
-	lastwaiter[w->fd] = w;
+	/* a waiter whose file was closed is counted for good */
+	if(nwaiter[w->fd]++ > 0 && fstat(w->fd, &st) == 0){
+		w->dev = st.st_dev;
+		w->ino = st.st_ino;
+	}
 	return 0;
 }
 
@@ -259,6 +280,7 @@ fdwait(int fd, int rw)
 	}
 
 	memset(&ev, 0, sizeof(ev));
+	memset(&w, 0, sizeof w);
 	/* epoll keeps an fd that is closed while a dup of it is open */
 	ev.events = bits | EPOLLONESHOT;
 	w.task = taskrunning;

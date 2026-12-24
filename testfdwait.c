@@ -329,6 +329,77 @@ checkdupwait(void)
 	close(p[1]);
 }
 
+/* A task waits on a descriptor, and another waits on the same number
+ * while that belongs to a second pipe. The number is the first pipe's
+ * again when the second task wakes.
+ */
+static void
+checkback(void)
+{
+	Waiter a, b;
+	int p[2], q[2], fd;
+
+	makepipe(p);
+	makepipe(q);
+	if((fd = dup(p[0])) < 0)
+		fail("dup of", p[0]);
+	a = (Waiter){p[0], NOERR, 0};
+	taskcreate(waittask, &a, STACK);
+	taskdelay(5);
+	dup2(q[0], p[0]);
+	b = (Waiter){p[0], NOERR, 0};
+	taskcreate(waittask, &b, STACK);
+	taskdelay(5);
+	dup2(fd, p[0]);
+	if(write(q[1], "x", 1) != 1)
+		fail("write to pipe", q[1]);
+	taskdelay(20);
+	if(write(p[1], "x", 1) != 1)
+		fail("write to pipe", p[1]);
+	checkwoke("descriptor that is given back", &a, &b);
+	close(fd);
+	close(p[0]);
+	close(p[1]);
+	close(q[0]);
+	close(q[1]);
+}
+
+/* Close a descriptor on which a task waits, twice on one number. The
+ * second pipe must lose its reader, though under epoll the first task
+ * sleeps on.
+ */
+static void
+checkhangup(void)
+{
+	static Waiter w[3];
+	char buf[1];
+	int p[2], q[2];
+
+	makepipe(p);
+	w[0] = (Waiter){p[0], NOERR, 0};
+	taskcreate(waittask, &w[0], STACK);
+	taskdelay(5);
+	close(p[0]);
+	taskdelay(5);
+	makepipe(q);
+	w[1] = (Waiter){q[0], NOERR, 0};
+	w[2] = (Waiter){q[0], NOERR, 0};
+	taskcreate(waittask, &w[1], STACK);
+	if(write(q[1], "x", 1) != 1)
+		fail("write to pipe", q[1]);
+	checkwoke("number of a closed descriptor", &w[1], &w[1]);
+	if(read(q[0], buf, 1) != 1)
+		fail("read from pipe", q[0]);
+	taskcreate(waittask, &w[2], STACK);
+	taskdelay(5);
+	close(q[0]);
+	if(write(q[1], "x", 1) != -1)
+		fail("pipe closed during a wait still has a reader, writer", q[1]);
+	taskdelay(5);
+	close(p[1]);
+	close(q[1]);
+}
+
 /* A task that waits on a descriptor already closed wakes, and learns of
  * it when it reads.
  */
@@ -424,6 +495,8 @@ taskmain(int argc, char **argv)
 	checktaken();
 	checkdup();
 	checkdupwait();
+	checkback();
+	checkhangup();
 	checkclosed();
 	checkfull();
 	if((n = nopen() - nfd) != 0)
