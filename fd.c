@@ -1,9 +1,8 @@
 #include "taskimpl.h"
 #if USE_EPOLL
 #include <sys/epoll.h>
-#else
-#include <sys/poll.h>
 #endif
+#include <sys/poll.h>
 #include <fcntl.h>
 
 #if USE_EPOLL
@@ -221,6 +220,18 @@ addwaiter(Fdwaiter *w, struct epoll_event *ev)
 	return 0;
 }
 
+/* Wait for fd when no descriptor is left for a dup. */
+static void
+pollwait(int fd, int rw)
+{
+	struct pollfd p;
+
+	p.fd = fd;
+	p.events = rw=='r' ? POLLIN : rw=='w' ? POLLOUT : 0;
+	while(poll(&p, 1, 0) == 0)
+		taskdelay(10);
+}
+
 void
 fdwait(int fd, int rw)
 {
@@ -264,19 +275,20 @@ fdwait(int fd, int rw)
 	duped = 0;
 	if(r < 0 && errno == EEXIST){
 		duped = 1;
-		fd = dup(fd);
-		if(fd < 0)
-			abort();
-		w.fd = fd;
+		w.fd = dup(fd);
+		if(w.fd < 0){
+			pollwait(fd, rw);
+			return;
+		}
 		/* epoll can watch the number for a descriptor since closed */
-		epoll_ctl(epfd, EPOLL_CTL_DEL, fd, &ev);
+		epoll_ctl(epfd, EPOLL_CTL_DEL, w.fd, &ev);
 		r = addwaiter(&w, &ev);
 	}
 	if(r < 0)
 		abort();
 	taskswitch();
 	if(duped)
-		close(fd);
+		close(w.fd);
 }
 
 #else

@@ -1,8 +1,8 @@
 /* testfdwait: check that fdwait wakes each task once, also when two
  * tasks wait on one descriptor, when errno holds an old EEXIST, and when
- * another task closes the descriptor or gets its number again, and that
- * it takes a regular file and a closed descriptor as ready. It is silent
- * and exits 0 when every check passes.
+ * another task closes the descriptor or gets its number again, and when
+ * no descriptor is left, and that it takes a regular file and a closed
+ * descriptor as ready. It is silent and exits 0 when every check passes.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,6 +11,7 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <unistd.h>
+#include <sys/resource.h>
 #include <task.h>
 
 enum {
@@ -316,6 +317,38 @@ checkclosed(void)
 	checkwoke("descriptor closed before the wait", &w, &w);
 }
 
+/* Two tasks wait on one pipe when the process has no descriptor left. */
+static void
+checkfull(void)
+{
+	struct rlimit full, old;
+	Waiter a, b;
+	int fd, p[2];
+
+	makepipe(p);
+	if(getrlimit(RLIMIT_NOFILE, &old) < 0)
+		fail("getrlimit gave", -1);
+	fd = dup(p[0]);
+	close(fd);
+	full = old;
+	full.rlim_cur = fd;
+	if(setrlimit(RLIMIT_NOFILE, &full) < 0)
+		fail("setrlimit to", fd);
+	a = (Waiter){p[0], NOERR, 0};
+	b = (Waiter){p[0], NOERR, 0};
+	taskcreate(waittask, &a, STACK);
+	taskcreate(waittask, &b, STACK);
+	taskdelay(20);
+	if(a.woke || b.woke)
+		fail("wait without a spare descriptor ended early:", a.woke + b.woke);
+	if(write(p[1], "x", 1) != 1)
+		fail("write to pipe", p[1]);
+	checkwoke("no spare descriptor", &a, &b);
+	setrlimit(RLIMIT_NOFILE, &old);
+	close(p[0]);
+	close(p[1]);
+}
+
 void
 taskmain(int argc, char **argv)
 {
@@ -362,6 +395,7 @@ taskmain(int argc, char **argv)
 	checktaken();
 	checkdup();
 	checkclosed();
+	checkfull();
 	if((n = nopen() - nfd) != 0)
 		fail("descriptors left open after every task woke:", n);
 	if((n = nwatched() - n0) != 0)
