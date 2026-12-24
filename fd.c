@@ -323,6 +323,11 @@ fdwait(int fd, int rw)
 {
 	int bits;
 
+	if(fd < 0){
+		/* poll skips it. A read of it fails at once. */
+		taskdelay(0);
+		return;
+	}
 	if(!startedfdtask){
 		startedfdtask = 1;
 		taskcreate(fdtask, 0, 32768);

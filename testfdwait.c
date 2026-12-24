@@ -415,6 +415,9 @@ checkclosed(void)
 	w = (Waiter){p[0], NOERR, 0};
 	taskcreate(waittask, &w, STACK);
 	checkwoke("descriptor closed before the wait", &w, &w);
+	w = (Waiter){-1, NOERR, 0};
+	taskcreate(waittask, &w, STACK);
+	checkwoke("negative descriptor", &w, &w);
 }
 
 /* Two tasks wait on one pipe when the process has no descriptor left. */
